@@ -106,14 +106,18 @@ export function unmarshalIPNSRecord (buf: Uint8Array): IPNSRecord {
   const value = normalizeByteValue(data.Value)
   const validity = uint8ArrayToString(data.Validity)
 
-  // the legacy V1 protobuf fields must match the signed CBOR if either
-  // signatureV1 or value is present, otherwise anyone relaying the record could
-  // change the unsigned copies
-  if ((message.signatureV1?.byteLength ?? 0) > 0 || (message.value?.byteLength ?? 0) > 0) {
+  const hasSignatureV1 = (message.signatureV1?.byteLength ?? 0) > 0
+  const hasValue = (message.value?.byteLength ?? 0) > 0
+
+  // the legacy V1 protobuf fields are unsigned copies of the CBOR that V1
+  // readers use, so they must match it when signatureV1 or value is non-empty
+  // (as boxo checks it, the spec says "present"). Otherwise the protobuf copies
+  // are ignored: the record returned only holds values read from the CBOR
+  if (hasSignatureV1 || hasValue) {
     validateCborDataMatchesPbData(message)
   }
 
-  if (message.value != null && message.signatureV1 != null) {
+  if (hasSignatureV1 && hasValue) {
     // V1+V2
     return {
       value,
@@ -267,6 +271,7 @@ function validateCborDataMatchesPbData (entry: IpnsEntry): void {
 
   const data = parseCborData(entry.data)
 
+  // absent protobuf fields compare as their protobuf defaults
   if (!uint8ArrayEquals(data.Value, entry.value ?? new Uint8Array(0))) {
     throw new SignatureVerificationError('Field "value" did not match between protobuf and CBOR')
   }
@@ -275,7 +280,6 @@ function validateCborDataMatchesPbData (entry: IpnsEntry): void {
     throw new SignatureVerificationError('Field "validity" did not match between protobuf and CBOR')
   }
 
-  // absent protobuf fields compare as their protobuf defaults
   if (data.ValidityType !== (entry.validityType ?? IpnsEntry.ValidityType.EOL)) {
     throw new SignatureVerificationError('Field "validityType" did not match between protobuf and CBOR')
   }

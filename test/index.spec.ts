@@ -414,6 +414,17 @@ describe('ipns', function () {
       await ipnsValidator(routingKey(), buf)
     })
 
+    it('should return a record with empty signatureV1 and value as a V2 record', async () => {
+      const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000, { v1Compatible: false })
+      const pb = IpnsEntry.decode(marshalIPNSRecord(record))
+      pb.value = new Uint8Array(0)
+      pb.signatureV1 = new Uint8Array(0)
+      const buf = IpnsEntry.encode(pb)
+
+      expect(unmarshalIPNSRecord(buf)).to.not.have.property('signatureV1')
+      await ipnsValidator(routingKey(), buf)
+    })
+
     it('should accept a V1+V2 record whose absent protobuf fields equal the CBOR defaults', async () => {
       const record = await createIPNSRecord(privateKey, contentPath, 0n, 1000000, { ttlNs: 0, v1Compatible: true })
       const pb = IpnsEntry.decode(marshalIPNSRecord(record))
