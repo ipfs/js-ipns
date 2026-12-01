@@ -313,6 +313,141 @@ describe('ipns', function () {
       .with.property('name', SignatureVerificationError.name)
   })
 
+  describe('protobuf fields', () => {
+    const routingKey = (): Uint8Array => multihashToIPNSRoutingKey(privateKey.publicKey.toMultihash())
+
+    async function expectRejected (pb: IpnsEntry, field: string): Promise<void> {
+      const buf = IpnsEntry.encode(pb)
+
+      expect(() => unmarshalIPNSRecord(buf)).to.throw(`Field "${field}" did not match`)
+        .with.property('name', SignatureVerificationError.name)
+      await expect(ipnsValidator(routingKey(), buf)).to.eventually.be.rejectedWith(`Field "${field}" did not match`)
+    }
+
+    it('should reject a V2 record with a protobuf value but no signatureV1 that does not match the CBOR', async () => {
+      const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000, { v1Compatible: false })
+      const pb = IpnsEntry.decode(marshalIPNSRecord(record))
+      pb.value = uint8ArrayFromString('/ipfs/bafkqaaa')
+
+      await expectRejected(pb, 'value')
+    })
+
+    it('should reject a record with a matching protobuf value but no signatureV1 and a different sequence', async () => {
+      const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000)
+      const pb = IpnsEntry.decode(marshalIPNSRecord(record))
+      delete pb.signatureV1
+      pb.sequence = 999n
+
+      await expectRejected(pb, 'sequence')
+    })
+
+    it('should reject a record with signatureV1 but no protobuf value', async () => {
+      const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000)
+      const pb = IpnsEntry.decode(marshalIPNSRecord(record))
+      delete pb.value
+
+      await expectRejected(pb, 'value')
+    })
+
+    it('should reject a record with signatureV1 and the protobuf sequence missing while the CBOR sequence is non-zero', async () => {
+      const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000)
+      const pb = IpnsEntry.decode(marshalIPNSRecord(record))
+      delete pb.sequence
+
+      await expectRejected(pb, 'sequence')
+    })
+
+    it('should reject a record with signatureV1 and the protobuf ttl missing while the CBOR ttl is non-zero', async () => {
+      const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000)
+      const pb = IpnsEntry.decode(marshalIPNSRecord(record))
+      delete pb.ttl
+
+      await expectRejected(pb, 'ttl')
+    })
+
+    const tamper: Record<string, (pb: IpnsEntry) => void> = {
+      value: (pb) => { pb.value = uint8ArrayFromString('/ipfs/bafkqaaa') },
+      validity: (pb) => { pb.validity = uint8ArrayFromString('2000-01-01T00:00:00.000000000Z') },
+      sequence: (pb) => { pb.sequence = 999n },
+      ttl: (pb) => { pb.ttl = 999n }
+    }
+
+    Object.entries(tamper).forEach(([field, change]) => {
+      it(`should reject a V1+V2 record with a changed protobuf ${field}`, async () => {
+        const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000)
+        const pb = IpnsEntry.decode(marshalIPNSRecord(record))
+        change(pb)
+
+        await expectRejected(pb, field)
+      })
+
+      it(`should reject a record with a protobuf value but no signatureV1 and a changed protobuf ${field}`, async () => {
+        const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000)
+        const pb = IpnsEntry.decode(marshalIPNSRecord(record))
+        delete pb.signatureV1
+        change(pb)
+
+        await expectRejected(pb, field)
+      })
+    })
+
+    it('should accept a record with matching protobuf fields but no signatureV1 as a V2 record', async () => {
+      const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000)
+      const pb = IpnsEntry.decode(marshalIPNSRecord(record))
+      delete pb.signatureV1
+      const buf = IpnsEntry.encode(pb)
+
+      const unmarshalled = unmarshalIPNSRecord(buf)
+      expect(unmarshalled).to.have.property('value', contentPath)
+      expect(unmarshalled).to.not.have.property('signatureV1')
+      await ipnsValidator(routingKey(), buf)
+    })
+
+    it('should not compare protobuf fields when value is present but empty', async () => {
+      const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000, { v1Compatible: false })
+      const pb = IpnsEntry.decode(marshalIPNSRecord(record))
+      pb.value = new Uint8Array(0)
+      pb.sequence = 999n
+      const buf = IpnsEntry.encode(pb)
+
+      expect(unmarshalIPNSRecord(buf)).to.have.property('sequence', 1n)
+      await ipnsValidator(routingKey(), buf)
+    })
+
+    it('should return a record with empty signatureV1 and value as a V2 record', async () => {
+      const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000, { v1Compatible: false })
+      const pb = IpnsEntry.decode(marshalIPNSRecord(record))
+      pb.value = new Uint8Array(0)
+      pb.signatureV1 = new Uint8Array(0)
+      const buf = IpnsEntry.encode(pb)
+
+      expect(unmarshalIPNSRecord(buf)).to.not.have.property('signatureV1')
+      await ipnsValidator(routingKey(), buf)
+    })
+
+    it('should accept a V1+V2 record whose absent protobuf fields equal the CBOR defaults', async () => {
+      const record = await createIPNSRecord(privateKey, contentPath, 0n, 1000000, { ttlNs: 0, v1Compatible: true })
+      const pb = IpnsEntry.decode(marshalIPNSRecord(record))
+      delete pb.validityType
+      delete pb.sequence
+      delete pb.ttl
+      const buf = IpnsEntry.encode(pb)
+
+      expect(unmarshalIPNSRecord(buf)).to.have.property('value', contentPath)
+      await ipnsValidator(routingKey(), buf)
+    })
+
+    it('should not compare protobuf fields when neither signatureV1 nor value is set', async () => {
+      const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000, { v1Compatible: false })
+      const pb = IpnsEntry.decode(marshalIPNSRecord(record))
+      pb.sequence = 999n
+      const buf = IpnsEntry.encode(pb)
+
+      expect(unmarshalIPNSRecord(buf)).to.have.property('sequence', 1n)
+      await ipnsValidator(routingKey(), buf)
+    })
+  })
+
   it('should create an ipns record with a validity of 1 nanosecond correctly and it should not be valid 1ms later', async () => {
     const sequence = 0
     const validity = 0.00001

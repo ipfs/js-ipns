@@ -21,8 +21,8 @@ const MAX_RECORD_SIZE = 1024 * 10
  */
 export async function validate (publicKey: PublicKey, marshalledRecord: Uint8Array): Promise<void> {
   // unmarshal ensures that (1) SignatureV2 and Data are present, (2) that ValidityType
-  // and Validity are of valid types and have a value, (3) that CBOR data matches protobuf
-  // if it's a V1+V2 record.
+  // and Validity are of valid types and have a value, (3) that the legacy protobuf fields
+  // match the CBOR data when signatureV1 or value is non-empty.
   const record = unmarshalIPNSRecord(marshalledRecord)
 
   // Validate Signature V2
