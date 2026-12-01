@@ -341,11 +341,10 @@ describe('ipns', function () {
       await expectRejected(pb, 'sequence')
     })
 
-    it('should reject a record with signatureV1 but no protobuf value and a different sequence', async () => {
+    it('should reject a record with signatureV1 but no protobuf value', async () => {
       const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000)
       const pb = IpnsEntry.decode(marshalIPNSRecord(record))
       delete pb.value
-      pb.sequence = 999n
 
       await expectRejected(pb, 'value')
     })
