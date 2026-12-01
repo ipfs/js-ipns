@@ -372,7 +372,7 @@ describe('ipns', function () {
       ttl: (pb) => { pb.ttl = 999n }
     }
 
-    for (const [field, change] of Object.entries(tamper)) {
+    Object.entries(tamper).forEach(([field, change]) => {
       it(`should reject a V1+V2 record with a changed protobuf ${field}`, async () => {
         const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000)
         const pb = IpnsEntry.decode(marshalIPNSRecord(record))
@@ -389,7 +389,7 @@ describe('ipns', function () {
 
         await expectRejected(pb, field)
       })
-    }
+    })
 
     it('should accept a record with matching protobuf fields but no signatureV1 as a V2 record', async () => {
       const record = await createIPNSRecord(privateKey, contentPath, 1n, 1000000)
