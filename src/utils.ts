@@ -106,10 +106,15 @@ export function unmarshalIPNSRecord (buf: Uint8Array): IPNSRecord {
   const value = normalizeByteValue(data.Value)
   const validity = uint8ArrayToString(data.Validity)
 
+  // the legacy V1 protobuf fields must match the signed CBOR if either
+  // signatureV1 or value is present, otherwise anyone relaying the record could
+  // change the unsigned copies
+  if ((message.signatureV1?.byteLength ?? 0) > 0 || (message.value?.byteLength ?? 0) > 0) {
+    validateCborDataMatchesPbData(message)
+  }
+
   if (message.value != null && message.signatureV1 != null) {
     // V1+V2
-    validateCborDataMatchesPbData(message)
-
     return {
       value,
       validityType: IpnsEntry.ValidityType.EOL,
@@ -270,15 +275,16 @@ function validateCborDataMatchesPbData (entry: IpnsEntry): void {
     throw new SignatureVerificationError('Field "validity" did not match between protobuf and CBOR')
   }
 
-  if (data.ValidityType !== entry.validityType) {
+  // absent protobuf fields compare as their protobuf defaults
+  if (data.ValidityType !== (entry.validityType ?? IpnsEntry.ValidityType.EOL)) {
     throw new SignatureVerificationError('Field "validityType" did not match between protobuf and CBOR')
   }
 
-  if (data.Sequence !== entry.sequence) {
+  if (data.Sequence !== (entry.sequence ?? 0n)) {
     throw new SignatureVerificationError('Field "sequence" did not match between protobuf and CBOR')
   }
 
-  if (data.TTL !== entry.ttl) {
+  if (data.TTL !== (entry.ttl ?? 0n)) {
     throw new SignatureVerificationError('Field "ttl" did not match between protobuf and CBOR')
   }
 }
